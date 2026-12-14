@@ -24,7 +24,7 @@
                "use_tls":true,
                "keystore_path":"./landsar-base.jks",
                "keystore_password":"landsarMotionModels",
-               "port":8000,
+               "port":7000,
                "use_auth":true,
                "auth_config_path":"file:./shiro.ini",
                "http_redirects":[
@@ -39,7 +39,7 @@
                "servlets":[
                   "WebsocketServerPlugin-1"
                ],
-               "port":8082,
+               "port":7082,
                "use_tls":false,
                "use_auth":false
             }
@@ -71,6 +71,7 @@
                "name":"KMLPlugin",
                "className":"com.bbn.roger.osppre.plugin.KmlPlugin",
                "deploymentModel":"InProcess",
+               "numPaths":1010,
                "search storage plugin name":"StoreScenariosAndSearchesPlugin",
                "include elevation":true,
                "include landcover":true
@@ -180,10 +181,11 @@
 		"name": "MotionModelCoordinatorPlugin",
 		"className": "com.bbn.roger.osppre.plugin.motion_model_arch.LandSARMotionModelManagerPlugin",
 		"deploymentModel": "InProcess",
-		"motion model plugin names": "ExampleMotionModelPluginWithSearchEval",
+		"motion model plugin names": "ExampleMotionModelPluginWithSearchEval,DiagRandomWalk",
 		"search storage plugin name": "StoreScenariosAndSearchesPlugin",
 		"geodata mode": "disk",
-		"geo cache directory": "geo_cache",
+		"geo cache directory": "geocache-slaskie-osm3",
+		"initial view bounds": "51.10, 49.39, 19.98, 18.03",
         	"elevation layer": "dted:dted",
 		"landcover params": "defaultParams/landcover-defaults.txt",
                 "default lpp params": "defaultParams/default-lpp-params.txt",
@@ -246,13 +248,17 @@
 	     {
 		"name": "ExampleMotionModelPluginWithSearchEval",
 		"className": "com.bbn.landsar.motionmodel.example.ExampleMotionModelPluginWithSearchEval"
+	     },
+	     {
+		"name": "DiagRandomWalk",
+		"className": "com.bbn.example.DiagnosticRandomWalkPlugin"
 	     }
 
          ]
       },
       {
          "serviceType":"UIService",
-         "port":9095,
+         "port":7095,
          "pluginConfigurations":[
             {
                "name":"ReportingUI",

@@ -108,52 +108,30 @@ class SweepWidthInputs {
         if (this.rwaelevation != null) {
             adjustmentFactor *= RWAElevation[this.rwaelevation];
         }
-        if (this.crewSize > 0) {
-            adjustmentFactor *= this.crewSize;
-        }
+        // ** per searcher (no crew size factor): the search form shows this per person and multiplies it by the
+        // ** party size when the search is sent (2026-12-09)
         var baseSweepWidthFt = this.getBaseSweepWidth(this.platform, this.sensor);
         var baseSweepWidth = 3.048E-4 * baseSweepWidthFt;
-        console.log("Base sweep width: ");
-        console.log(baseSweepWidthFt * adjustmentFactor);
+        console.log("Base sweep width per searcher (ft): " + baseSweepWidthFt * adjustmentFactor);
         return baseSweepWidth * adjustmentFactor;
     }
 
     getBaseSweepWidth(platform, sensor) {
-        let SearchPlatform = {
-            FOOT: {
-                timeOnStationHrs: getDefaultSearchParams()[FOOT_TIME_ON_STATION_PARAM],
-                speedKmPerHr: getDefaultSearchParams()[FOOT_SPEED_PARAM]
-            },
-            HELICOPTER: {
-                timeOnStationHrs: getDefaultSearchParams()[HELICOPTER_TIME_ON_STATION_PARAM],
-                speedKmPerHr: getDefaultSearchParams()[HELICOPTER_SPEED_PARAM]
-            }
-        };
-
-        let SearchSensor = {
-            VISUAL: getDefaultSearchParams()[SEARCH_SENSOR_VISUAL_FACTOR_PARAM],
-            NIGHTVISION: getDefaultSearchParams()[SEARCH_SENSOR_NIGHT_VISION_FACTOR_PARAM],
-            FLIR: getDefaultSearchParams()[SEARCH_SENSOR_FLIR_FACTOR_PARAM]
-        };
-
-        switch(SearchSensor[sensor]) {
-	        case SearchSensor.FLIR:
-	            return getDefaultSearchParams()[BASE_SWEEP_WIDTH_FLIR_PARAM];
-	        case SearchSensor.NIGHTVISION:
-	            if (SearchPlatform.HELICOPTER == SearchPlatform[platform]) {
-	                return getDefaultSearchParams()[BASE_SWEEP_WIDTH_NIGHT_VISION_HELICOPTER_PARAM];
-	            } else if (SearchPlatform.FOOT == SearchPlatform[platform]) {
-	                return getDefaultSearchParams()[BASE_SWEEP_WIDTH_NIGHT_VISION_FOOT_PARAM];
-	            }
-	        case SearchSensor.VISUAL:
-	            if (SearchPlatform.HELICOPTER == SearchPlatform[platform]) {
-	                return getDefaultSearchParams()[BASE_SWEEP_WIDTH_VISUAL_HELICOPTER_PARAM];
-	            } else if (SearchPlatform.FOOT == SearchPlatform[platform]) {
-	                return getDefaultSearchParams()[BASE_SWEEP_WIDTH_VISUAL_FOOT_PARAM];
-	            }
-	        default:
-                return getDefaultSearchParams()[BASE_SWEEP_WIDTH_DEFAULT];
+        // ** select by sensor / platform NAME: the old switch compared factor VALUES (all 1.0 in the defaults file), so
+        // ** every sensor matched the FLIR case and a visual foot search got 2000 ft instead of 300 ft (2026-12-09)
+        if (sensor === "FLIR") {
+            return getDefaultSearchParams()[BASE_SWEEP_WIDTH_FLIR_PARAM];
         }
+        if (sensor === "NIGHTVISION" || sensor === "VISUAL") {
+            let night = sensor === "NIGHTVISION";
+            if (platform === "HELICOPTER") {
+                return getDefaultSearchParams()[night ? BASE_SWEEP_WIDTH_NIGHT_VISION_HELICOPTER_PARAM : BASE_SWEEP_WIDTH_VISUAL_HELICOPTER_PARAM];
+            }
+            if (platform === "FOOT") {
+                return getDefaultSearchParams()[night ? BASE_SWEEP_WIDTH_NIGHT_VISION_FOOT_PARAM : BASE_SWEEP_WIDTH_VISUAL_FOOT_PARAM];
+            }
+        }
+        return getDefaultSearchParams()[BASE_SWEEP_WIDTH_DEFAULT];
     }
 
 }

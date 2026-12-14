@@ -249,26 +249,29 @@ function clearLPI(lpiID){
 }
 
 function getLPIsFromServer(lpiUUID, isRequestId = false, jumpToTime = null) {
+	console.log('[viewLPIs] requesting LPI list (select=' + lpiUUID + ', isRequestId=' + isRequestId + ')');
+	let t0 = performance.now();
 	let socket = createWebSocket('FINDER/viewLostPersonInstances');
     socket.onopen = function(e) {
-        console.log('[open] connection established');
+        console.log('[viewLPIs][open] connection established');
         //socket.send(JSON.stringify(lpWrapper.getLostPersonInputs()));
     };
     socket.onclose = function(e) {
         if (e.wasClean) {
-            console.log('[close] connection closed cleanly, code=${e.code} reason=${e.reason}');
+            console.log(`[viewLPIs][close] connection closed cleanly, code=${e.code} reason=${e.reason}`);
         } else {
-            console.log('[close] connection died');
+            console.warn(`[viewLPIs][close] connection died, code=${e.code}`);
         }
     };
     socket.onerror = function(error) {
-        console.log('[error] ${error.message}');
+        console.error(`[viewLPIs][error] ${error.message}`, error);
     };
     socket.onmessage = function(msg) {
-        console.log(msg.data);
+        console.log('[viewLPIs] response after ' + Math.round(performance.now() - t0) + 'ms, ' + msg.data.length + ' chars');
 
         try {
         	lpis = JSON.parse(msg.data);
+        	let total = lpis.lostPersonInstances.length;
             // Filter LPI by operational use
             if (sessionStorage.getItem('operationalUse') === 'true') {
                 lpis.lostPersonInstances = lpis.lostPersonInstances.filter(function(lpi, i, arr) {
@@ -280,9 +283,16 @@ function getLPIsFromServer(lpiUUID, isRequestId = false, jumpToTime = null) {
                     return !lpi.deploymentMode;
                 });
             }
+            console.log('[viewLPIs] ' + total + ' LPIs on server, ' + lpis.lostPersonInstances.length +
+                ' shown (mode=' + (sessionStorage.getItem('operationalUse') === 'true' ? 'operational' : 'testing') + ')');
+            if (LANDSAR_DEBUG && console.table) {
+                console.table(lpis.lostPersonInstances.map(function(l) {
+                    return {name: l.name, id: l.id, requestId: l.requestId, model: l.theModel || l.modelName, deploymentMode: l.deploymentMode};
+                }));
+            }
         	refreshLPIMenu(lpiUUID, isRequestId, jumpToTime);
         } catch (err) {
-        	console.log(err);
+        	console.error('[viewLPIs] unable to parse response', err, msg.data);
         	setStatus("Unable to parse response from server");
         }
     };

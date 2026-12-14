@@ -12,6 +12,38 @@
 
 var mode = "civ"; // ** options = {civ, mil};
 
+// ** 24 h date + time field. The native datetime-local input shows 12 h / 24 h after the OS / browser locale and
+// ** cannot be forced to 24 h ("12 AM" = midnight was picked instead of noon) - date picker + HH:MM text instead.
+// ** Value format used by the callers stays "YYYY-MM-DDTHH:mm" (2026-12-09).
+function dateTime24Html(id) {
+	return "<span class='dateTime24'>" +
+		"<input id='" + id + "Day' type='date'> " +
+		"<input id='" + id + "Time' type='text' class='time24' placeholder='HH:MM' maxlength='5' size='5'" +
+		" title='time, 24 h (e.g. 14:30)'> <small>(24 h)</small></span>";
+}
+
+function setDateTime24(id, value) {
+	// ** value: "YYYY-MM-DDTHH:mm[:ss...]" or empty
+	document.getElementById(id + "Day").value = value ? value.slice(0, 10) : "";
+	document.getElementById(id + "Time").value = value ? value.slice(11, 16) : "";
+}
+
+// ** @return "YYYY-MM-DDTHH:mm", or null when the date or the time is missing / not a valid 24 h time
+function getDateTime24(id) {
+	let day = ($('#' + id + 'Day').val() || "").trim();
+	let time = ($('#' + id + 'Time').val() || "").trim().replace(".", ":");
+	if (/^\d{3,4}$/.test(time)) {
+		time = time.slice(0, time.length - 2) + ":" + time.slice(-2); // 930 -> 9:30, 1430 -> 14:30
+	}
+	if (/^\d:\d\d$/.test(time)) {
+		time = "0" + time;
+	}
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+		return null;
+	}
+	return day + "T" + time;
+}
+
 // This value is the value set if default value cannot be requested from server. Not zero, because zero breaks some of the forms.
 const ZEROED_OUT_DEFAULT_VALUE = 1000;
 
@@ -770,9 +802,11 @@ var lpp = [
 			"<div class='headerText'>LPI Identifier</div><br>",
 			"<input type='text' value='LPI Name' name='lpiName' id='lpiName'><br>",
 			"<div class='headerText'>Time at LKP/PLS&nbsp;<i class='fa fa-info-circle' data-toggle='tooltip' title='time at Last Known Position / Point Last Seen'></i>&nbsp;</div><br>",
-			"<input id='lpiDate' type='datetime-local' name='time'><br>",
+			dateTime24Html('lpiDate') + "<br>",
 			"<div class='headerText'>Enter your timezone</div><br>",
 			"<span>",
+			// PL: Europe/Warsaw (CET/CEST). Java TimeZone + moment-timezone both know it.
+			"<input type='radio' name='timezone' value='Europe/Warsaw' " + (systemTimeZoneName === "Europe/Warsaw" || systemTimeZoneName.indexOf("America/") !== 0 ? "checked" : "") + ">Europe/Warsaw (PL)<br>",
 			"<input type='radio' name='timezone' value='US/Eastern' " + (systemTimeZoneName === "America/New_York" ? "checked" : "") + ">US/Eastern<br>",
 			"<input type='radio' name='timezone' value='US/Central' " + (systemTimeZoneName === "America/Chicago" ? "checked" : "") + ">US/Central<br>",
 			"<input type='radio' name='timezone' value='US/Mountain' " + (systemTimeZoneName === "America/Denver" ? "checked" : "") + ">US/Mountain<br>",
@@ -1295,7 +1329,7 @@ var search = [
 				"</span>",
 				"<div class='headerText'>Time</div><br>",
 			    "<div id='searchTimeContainer'>",
-					"<input id='searchDate' type='datetime-local' name='time'><br>",
+					dateTime24Html('searchDate') + "<br>",
 					"<div id='searchTimezone'></div><br>",
 	            "</div>",
 				"<div class='headerText'>How will you be searching?</div><br>",
@@ -1350,7 +1384,7 @@ var footSearch = [
 					"</span>",
 					"<div class='headerText'>Foot Search Party Size</div><br>",
 					"<span>",
-						"<input type='number' name='searchPartySize'><br>",
+						"<input type='number' name='searchPartySize' min='1' step='1' value='1'><br>",
 					"</span>",
 					"<div class='headerText'>Crew status</div><br>",
 					"<span>",
@@ -1411,16 +1445,19 @@ var heliForm = L.control.dialog({initOpen: false, size: [300,520]})
 					.setContent(heliSearch)
 					.addTo(map);
 
-var footSearchInfoText = "For foot searches this is the sweep width across the search party, not the individual searcher's sweep width";
+var footSearchInfoText = "Sweep width of ONE searcher. For a foot search party the party sweep width is this value times the party size (shown below the field) - that is what the search is planned with.";
 
 var directEntry = [
 					"<a class='fa fa-chevron-left' id='backToSf'>  BACK</a><br>",
-					"<div class='headerText'>Enter sweep width (<span class='metersOrFeetUnits'>m</span>):</div><br>",
-					"<input type='number' min='1' name='sweepWidth' id='sweepWidth'>&nbsp;<i onclick='bootbox.alert(footSearchInfoText);' class='fa fa-info-circle' style='font-size: medium; cursor: pointer;'></i><br>",
+					"<div class='headerText'>Sweep width per searcher (<span class='metersOrFeetUnits'>m</span>):</div><br>",
+					"<input type='number' min='1' name='sweepWidth' id='sweepWidth' oninput='showPartySweepWidth()'>&nbsp;<i onclick='bootbox.alert(footSearchInfoText);' class='fa fa-info-circle' style='font-size: medium; cursor: pointer;'></i><br>",
+					"<div id='partySweepWidth' style='font-size: small; color: #444;'></div><br>",
 					"<div class='headerText'>Enter time on station (hours):</div><br>",
 					"<input type='number' step='0.01' min='0.01' name='timeOnStationHrs' id='timeOnStationHrs'><br>",
 					"<div class='headerText'>Enter search speed (<span class='mphOrKphUnits'>m</span>):</div><br>",
-					"<input type='number' step='0.01' min='0.01' name='speed' id='speed'><br><br>",
+					"<input type='number' step='0.01' min='0.01' name='speed' id='speed'><br>",
+					"<div style='font-size: small; color: #666;'>Typical foot search: sweep width per searcher 20-100 m (wider in open terrain), speed 2-3 km/h, 2 h on station.</div><br>",
+					"<span class='incompleteText'></span><br>",
 					"<input type='button' value='Cancel' onclick='showConfirmCancelLPIModal()'>",
 					"<input type='button' value='Continue' id='deContinue'>"
 					].join('');
@@ -1619,7 +1656,7 @@ function checkFormStatus(menu, isSearchForm=false) {
 }
 
 function openMainMenu() {
-	$('input[type=datetime-local]').each(function() { this.value = ""; });
+	$('input[type=datetime-local], .dateTime24 input').each(function() { this.value = ""; });
 	$('#openMainMenu').hide();
 	//lastState = "MainMenu";
 	hideHelperText()
@@ -1855,14 +1892,31 @@ function openPluggableMotionModelInputs(selectedMotionModel, savedFormState){
 			// no unit
 		}
 
+		// ** a String attribute whose description contains "[options: a|b|c]" becomes a dropdown (first = default)
+		let options = null;
+		if (motionModelDescription.type === "java.lang.String" && motionModelDescription.description) {
+			let m = /\[options:\s*([^\]]+)\]/.exec(motionModelDescription.description);
+			if (m) {
+				options = m[1].split("|").map(function (o) { return o.trim(); }).filter(function (o) { return o !== ""; });
+			}
+		}
+		let field;
+		if (options && options.length > 0) {
+			field = "<select id='" + motionModelDescription.name + "' class='motionModelInput motionModelSelect' name='motionModelInput'>"
+				+ options.map(function (o) { return "<option value='" + o + "'>" + o + "</option>"; }).join("")
+				+ "</select><br><br>";
+		} else {
+			field = "<input id='" + motionModelDescription.name
+				+ "' class='motionModelInput' type='" + inputType + "' name='motionModelInput' " + extraAttrs + "><br><br>";
+		}
+
 		$(motionModelDescriptionsHolder).append(
 			"<div>" +
 			"<p class='mm-attr-info'><b>" +motionModelDescription.name + unit +  "</b>: "
 			+ "<i class='fa fa-info-circle' data-toggle='tooltip' title='" +
 			motionModelDescription.description + "'></i></p>" +
 			"<p class='mm-attr-info'>" + requiredText + "</p>" +
-			"<input id='" + motionModelDescription.name
-			+ "' class='motionModelInput' type='" + inputType + "' name='motionModelInput' " + extraAttrs +"><br><br>" +
+			field +
 			"</div>")
 	});
 
@@ -1933,6 +1987,12 @@ function openPluggableMotionModelInputs(selectedMotionModel, savedFormState){
 			let key = $(this).attr('id')
 			let value = $(this).is(":checked")
 			console.log(key + " has value of " + value)
+			lpInputs.getattributeNameToValues().set(key, value);
+		});
+		$('select.motionModelSelect').each(function () {
+			let key = $(this).attr('id');
+			let value = $(this).val();
+			console.log(key + " has value of " + value);
 			lpInputs.getattributeNameToValues().set(key, value);
 		});
 

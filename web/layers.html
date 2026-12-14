@@ -14,7 +14,21 @@
 		</td>
 	</tr>
 	<tr>
-		<td>Sample Paths</td><td><input type="checkbox" id="samplePathsLayerCB" name="samplePathsLayerCB" checked="checked" onClick="updateLayerChange();"></input></td>
+		<td>Sample Paths</td>
+		<td>
+			<input type="checkbox" id="samplePathsLayerCB" name="samplePathsLayerCB" checked="checked" onClick="updateLayerChange();"></input>
+			&nbsp; Opacity:
+			<input type="number" min="0" max="100" name="trailOpacity" id="trailOpacity" size="3" value="100" onChange="updateLayerChange();"></input>
+			&nbsp; Palette:
+			<select id="trailPalette" name="trailPalette" onChange="updateLayerChange();">
+				<option value="violet">violet</option>
+				<option value="warm">warm</option>
+				<option value="dark">dark</option>
+			</select>
+		</td>
+	</tr>
+	<tr>
+		<td>Search Profile Rings</td><td><input type="checkbox" id="profileRingsLayerCB" name="profileRingsLayerCB" checked="checked" onClick="updateLayerChange();"></input></td>
 	</tr>
 	<tr>
 		<td>Distributions</td>

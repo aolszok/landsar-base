@@ -613,6 +613,105 @@ function drawSliderScale() {
 
 var tempLayer;
 
+// ** Probability heatmap PNG from the server has ~1 px per model cell (~400 m) and is shown with nearest-neighbour
+// ** scaling -> visible squares. Smooth it client-side: upscale with interpolation + light blur (SMOOTH_SIGMA_CELLS).
+const SMOOTH_DISTRIBUTIONS = true;
+const SMOOTH_MAX_PX = 600;     // upscaled size (speed: ~4x for the 147x150 px server image)
+const SMOOTH_SIGMA_CELLS = 0.3; // blur in model cells (more = rounder but paler peaks)
+// ** The server image is a containment map with 3 colour classes (osppre ContainmentMappingImage): red = smallest area
+// ** holding 50 % of the probability, orange = 90 %, yellow = 99 % / rest. With many walkers the 90 % class (ties of
+// ** cells with 1 walker) covers every visited cell -> a big orange cloud dominated the map. Alpha per class (0..1),
+// ** applied before smoothing; the layer opacity (Layer Settings) multiplies on top. 2026-12-09
+const DISTRIBUTION_CLASS_ALPHA = [
+	{rgb: [255, 0, 0], alpha: 1.0, label: "50%"},
+	{rgb: [255, 200, 0], alpha: 0.4, label: "90%"},
+	{rgb: [255, 255, 0], alpha: 0.2, label: "99%"}
+];
+
+/**
+ * Size of one model cell in image pixels: greatest common divisor of all runs of identical non-transparent pixels
+ * (all rows; the first run of a row is skipped - it may be cut by the image edge). Smallest run alone was wrong when
+ * two neighbouring cells had the same colour (6 px instead of 3).
+ */
+function estimateBlockSize(img, w, h) {
+	let c = document.createElement("canvas");
+	c.width = w; c.height = h;
+	let ctx = c.getContext("2d");
+	ctx.drawImage(img, 0, 0);
+	let d = ctx.getImageData(0, 0, w, h).data;
+	function gcd(a, b) { while (b) { let t = a % b; a = b; b = t; } return a; }
+	let g = 0, minRun = Infinity;
+	for (let y = 0; y < h; y++) {
+		let run = 1;
+		for (let x = 1; x < w; x++) {
+			let i = (y * w + x) * 4, j = i - 4;
+			if (d[i] === d[j] && d[i + 1] === d[j + 1] && d[i + 2] === d[j + 2] && d[i + 3] === d[j + 3]) {
+				run++;
+			} else {
+				if (d[j + 3] > 0 && x - run > 0) { g = gcd(g, run); minRun = Math.min(minRun, run); }
+				run = 1;
+			}
+		}
+	}
+	if (g === 0) return 1;
+	return Math.max(1, Math.min(32, g));
+}
+
+/** scales alpha of the containment classes in place; returns pixel counts per class (+ unknown colours) */
+function applyDistributionClassAlpha(d) {
+	let count = new Array(DISTRIBUTION_CLASS_ALPHA.length + 1).fill(0);
+	for (let i = 0; i < d.length; i += 4) {
+		if (d[i + 3] === 0) continue;
+		let k = DISTRIBUTION_CLASS_ALPHA.findIndex(function (c) {
+			return Math.abs(d[i] - c.rgb[0]) < 8 && Math.abs(d[i + 1] - c.rgb[1]) < 8 && Math.abs(d[i + 2] - c.rgb[2]) < 8;
+		});
+		if (k < 0) { count[count.length - 1]++; continue; }
+		count[k]++;
+		d[i + 3] = Math.round(d[i + 3] * DISTRIBUTION_CLASS_ALPHA[k].alpha);
+	}
+	return count;
+}
+
+function smoothDistributionLayer(layer, url, bbox) {
+	let img = new Image();
+	img.onload = function () {
+		try {
+			let w = img.naturalWidth, h = img.naturalHeight;
+			if (!w || !h) return;
+			let block = estimateBlockSize(img, w, h); // > 1 when the server already upscaled cells with nearest-neighbour
+			let scale = Math.max(1, Math.min(8, Math.floor(SMOOTH_MAX_PX / Math.max(w, h))));
+			let sigmaPx = SMOOTH_SIGMA_CELLS * block * scale;
+			if (sigmaPx < 1 || typeof boxBlurRGBA !== "function") return;
+			let t0 = Date.now();
+			let c = document.createElement("canvas");
+			c.width = w * scale; c.height = h * scale;
+			let ctx = c.getContext("2d");
+			// ** class alpha on the original (1 px per cell) image, then upscale with interpolation
+			let src = document.createElement("canvas");
+			src.width = w; src.height = h;
+			let sctx = src.getContext("2d");
+			sctx.drawImage(img, 0, 0);
+			let sd = sctx.getImageData(0, 0, w, h);
+			let classCount = applyDistributionClassAlpha(sd.data);
+			sctx.putImageData(sd, 0, 0);
+			ctx.imageSmoothingEnabled = true;
+			ctx.imageSmoothingQuality = "high";
+			ctx.drawImage(src, 0, 0, c.width, c.height);
+			// ** own blur (boxBlurRGBA in paths.js) - the canvas blur filter gave striped garbage in the browser
+			let data = ctx.getImageData(0, 0, c.width, c.height);
+			ctx.putImageData(boxBlurRGBA(data, sigmaPx), 0, 0);
+			layer.setUrl(c.toDataURL("image/png"));
+			console.log("[maps] distribution smoothed " + w + "x" + h + " (cell ~" + block + " px) -> "
+				+ c.width + "x" + c.height + ", blur sigma " + sigmaPx.toFixed(1) + " px, classes px " + classCount.join("/")
+				+ " (50/90/99/other), " + (Date.now() - t0) + " ms");
+		} catch (err) {
+			console.warn("[maps] distribution smoothing failed, keeping original", err);
+		}
+	};
+	img.onerror = function () { console.warn("[maps] distribution smoothing: cannot load " + url); };
+	img.src = url;
+}
+
 function retrieveOverlays(currentLPI, jumpToDate){
 	let lpiID = currentLPI.id
 	console.log("current LPI ID: " + lpiID);
@@ -650,6 +749,9 @@ function retrieveOverlays(currentLPI, jumpToDate){
 
 				var lyr = L.rotateImageLayer(overlay.imageURL, imageBounds, {rotation: 0});
 				lyr.finderInfo = {finderElementType: "distribution", name: msg[i].name, lpiID: lpiID, fileName: msg[i].fileName};
+				if (SMOOTH_DISTRIBUTIONS) {
+					smoothDistributionLayer(lyr, overlay.imageURL, overlay.boundingBox);
+				}
 				o.push(lyr);
 
 				console.log("mission package layer: " + lyr.finderInfo)
@@ -952,6 +1054,7 @@ function changeMapType(mapType) {
 		case "mapbox.streets":
 			//baseLayer._url = "https://api.tiles.mapbox.com/v4/{id}/{z}/{x}/{y}.png?access_token={accessToken}";
 			baseLayer._url = 'https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token={accessToken}'
+			baseLayer.options.accessToken = 'sk.eyJ1IjoibnNvdWxlIiwiYSI6ImNqb2RjZXJqOTBxeHozcWxlZ3JsY3dwejIifQ.RST-F_VcgkUcACdX1GFt9Q';
 			baseLayer.options.tileSize = 512
 			baseLayer.options.zoomOffset = -1
 			//baseLayer.options.id = "mapbox.streets";
@@ -961,6 +1064,7 @@ function changeMapType(mapType) {
 		case "mapbox.satellite":
 			//baseLayer._url = "https://api.tiles.mapbox.com/v4/{id}/{z}/{x}/{y}.png?access_token={accessToken}";
 			baseLayer._url = 'https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token={accessToken}'
+			baseLayer.options.accessToken = 'sk.eyJ1IjoibnNvdWxlIiwiYSI6ImNqb2RjZXJqOTBxeHozcWxlZ3JsY3dwejIifQ.RST-F_VcgkUcACdX1GFt9Q';
 			baseLayer.options.tileSize = 512
 			baseLayer.options.zoomOffset = -1
 			//baseLayer.options.id = "mapbox.satellite";
@@ -969,6 +1073,7 @@ function changeMapType(mapType) {
 			break;
 		case "mapbox.outdoors":
 			baseLayer._url = 'https://api.mapbox.com/styles/v1/{id}/tiles/{z}/{x}/{y}?access_token={accessToken}'
+			baseLayer.options.accessToken = 'sk.eyJ1IjoibnNvdWxlIiwiYSI6ImNqb2RjZXJqOTBxeHozcWxlZ3JsY3dwejIifQ.RST-F_VcgkUcACdX1GFt9Q';
 			baseLayer.options.tileSize = 512
 			baseLayer.options.zoomOffset = -1
 			baseLayer.options.id = "mapbox/outdoors-v11";

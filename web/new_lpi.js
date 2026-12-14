@@ -169,7 +169,9 @@ function openNewLpi() {
 	mainMenu.close();
 	$('#openMainMenu').hide();
 	var x = new Date();
-	document.getElementById("lpiDate").value = x.getUTCFullYear() + "-" + ((x.getUTCMonth() + 1 < 10) ? ("0" + (x.getUTCMonth() + 1)) : (x.getUTCMonth() + 1)) + "-" + ((x.getUTCDate() < 10) ? ("0" + (x.getUTCDate())) : (x.getUTCDate())) + "T" + ((x.getHours() < 10) ? ("0" + x.getHours()) : (x.getHours())) + ":" + ((x.getUTCMinutes() < 10) ? ("0" + x.getUTCMinutes()) : (x.getUTCMinutes())) + ":" + ((x.getUTCSeconds() < 10) ? ("0" + x.getUTCSeconds()) : (x.getUTCSeconds()));
+	// ** local time, whole minute (was: UTC date/minutes/seconds mixed with the local hour - wrong date around UTC
+	// ** midnight, and seconds put the LPI start between minutes; a search at the "same" minute was then before it)
+	setDateTime24("lpiDate", moment(x).seconds(0).milliseconds(0).format("YYYY-MM-DDTHH:mm"));
 	lppMenu.open();
 	document.getElementById("lpiName").value = getNextDefaultLPIName();
 	lpWrapper = new LostPersonInputsWrapper;
@@ -387,6 +389,10 @@ document.getElementById("lppContinue").addEventListener("click", function() {
 	if (!checkFormStatus("lppMenu")) {
 		return;
 	}
+	if (getDateTime24("lpiDate") === null) {
+		$('.incompleteText').text("Please enter the date and a 24 h time (HH:MM, e.g. 14:30) at LKP/PLS");
+		return;
+	}
 
 	let duration = $('input[name=duration]').val();
 	let maxDuration = (duration === "") ? -1 : duration;
@@ -433,7 +439,7 @@ document.getElementById("lppContinue").addEventListener("click", function() {
 
 	lpInputs.setIpp(ipp);
 	//lpInputs.setStartTime(new Date($('#lpiDate').val()).getTime());
-	lpInputs.setStartTime(new Date(moment.tz($('#lpiDate').val(),$('input[name=timezone]').filter(':checked')[0].value)).getTime());
+	lpInputs.setStartTime(new Date(moment.tz(getDateTime24("lpiDate"),$('input[name=timezone]').filter(':checked')[0].value)).getTime());
 
 	let name = $('input[name=lpiName]').val()
 	lpInputs.setName(name);
@@ -899,31 +905,36 @@ document.getElementById("newLpiSubmit").addEventListener("click", function() {
 //			)
 //			.done(function(data) {console.log(data);});
 	console.log('Submitting web sockets request');
+	logLpiRequestSummary(lpWrapper);
 	try {
+		let lpiSubmitT0 = performance.now();
 		let socket = createWebSocket('FINDER/newLostPersonInstance/' + lpWrapper.getLkpType() + 'LKP');
 
 		socket.onopen = function(e) {
-			console.log('[open] connection established');
-			console.log('Initiating keep-alive on socket');
+			console.log('[newLPI][open] connection established after ' + Math.round(performance.now() - lpiSubmitT0) + 'ms');
+			console.log('[newLPI] Initiating keep-alive on socket');
 			keepAlive(this);
 			console.log('LOST PERSON INSTANCE INPUTS: ' + JSON.stringify(lpWrapper.getLostPersonInputs()));
 
 			console.log(lpWrapper)
 			socket.send(JSON.stringify(lpWrapper.getLostPersonInputs()));
+			console.log('[newLPI] request sent, requestId=' + lpWrapper.getLostPersonInputs().requestId +
+				' - waiting for server status messages (expect "Successfully created Lost Person Instance")');
 			mvmtSchedMenu.close();
 			openMainMenu();
 		};
 		socket.onclose = function(e) {
+			let t = Math.round(performance.now() - lpiSubmitT0) + 'ms';
 			if (e.wasClean) {
-				console.log('[close] connection closed cleanly, code=${e.code} reason=${e.reason}');
+				console.log(`[newLPI][close] connection closed cleanly, code=${e.code} reason=${e.reason} after ${t}`);
 			} else {
-				console.log('[close] connection died');
+				console.warn(`[newLPI][close] connection died, code=${e.code} after ${t}`);
 			}
 			mvmtSchedMenu.close();
 			openMainMenu();
 		};
 		socket.onerror = function(error) {
-			console.log('[error] ${error.message}');
+			console.error(`[newLPI][error] ${error.message}`, error);
 			mvmtSchedMenu.close();
 			openMainMenu();
 
@@ -939,16 +950,20 @@ document.getElementById("newLpiSubmit").addEventListener("click", function() {
 			}
 		};
 		socket.onmessage = function(msg) {
-			console.log(msg.data);
+			console.log('[newLPI][status] ' + msg.data);
 			setStatus(msg.data);
 
 			if(msg.data !== null && msg.data !== undefined && msg.data.includes("Successfully created Lost Person Instance")) {
+				console.log('[newLPI] SUCCESS after ' + Math.round(performance.now() - lpiSubmitT0) +
+					'ms - refreshing LPI list in 2s (requestId=' + lpInputs.requestId + ')');
 				clearMap()
 				setTimeout(function() {getLPIsFromServer(lpInputs.requestId, true)}, 2000);
+			} else if (msg.data && /error|exception|fail|invalid/i.test(msg.data)) {
+				console.error('[newLPI] server reported problem: ' + msg.data);
 			}
 		};
 	}catch (error) {
-		console.log(error.message);
+		console.error('[newLPI] exception while creating/using socket', error);
 		$("#lpiDeleteButton").css("display", "block");
 		if(error.message === undefined){
 			if(confirm("There was an unknown networking error while processing LPI request\nWould you like to clear this LPI from the map? \nAlternatively, when ready, you can clear this LPI in layer settings.")){
@@ -1448,3 +1463,63 @@ function clearMapExceptBounding(){
 
 
 
+
+// ============================================================================
+// Diagnostics: human-readable summary of new LPI request + sanity warnings.
+// Logs as a collapsed group in browser console: "[newLPI] request summary".
+// ============================================================================
+function logLpiRequestSummary(wrapper) {
+	try {
+		let inp = wrapper.getLostPersonInputs();
+		let bb = inp.boundingBox || {};
+		let toDeg = function(r) { return r * 180 / Math.PI; };
+		let latMid = ((bb.northLatDeg || 0) + (bb.southLatDeg || 0)) / 2;
+		let heightKm = Math.abs((bb.northLatDeg - bb.southLatDeg) * 111.32);
+		let widthKm = Math.abs((bb.eastLonDeg - bb.westLonDeg) * 111.32 * Math.cos(latMid * Math.PI / 180));
+		let cells30m = Math.round((heightKm * 1000 / 30) * (widthKm * 1000 / 30));
+
+		console.groupCollapsed('[newLPI] request summary: model=' + inp.theModel + ', lkpType=' + wrapper.getLkpType() +
+			', bbox=' + widthKm.toFixed(2) + 'x' + heightKm.toFixed(2) + 'km');
+		console.log('name        :', inp.name);
+		console.log('requestId   :', inp.requestId);
+		console.log('model       :', inp.theModel);
+		console.log('lkpType     :', wrapper.getLkpType(), '-> endpoint FINDER/newLostPersonInstance/' + wrapper.getLkpType() + 'LKP');
+		console.log('startTime   :', inp.startTime, inp.startTime ? new Date(inp.startTime).toISOString() : '(missing)');
+		console.log('timezone    :', inp.timezone, ' moveSchedule:', inp.moveSchedule);
+		console.log('bbox N/S/E/W:', bb.northLatDeg, bb.southLatDeg, bb.eastLonDeg, bb.westLonDeg);
+		console.log('bbox size   :', widthKm.toFixed(3) + ' x ' + heightKm.toFixed(3) + ' km, ~' + cells30m + ' cells @30m');
+		if (inp.listPoints) {
+			inp.listPoints.forEach(function(p, i) {
+				console.log('LKP[' + i + ']      :', toDeg(p.latRad).toFixed(6), toDeg(p.lonRad).toFixed(6));
+			});
+		}
+		console.log('model params:', inp.attributeNameToValues);
+		console.log('exclusions  :', (inp.exclusionZones || []).length, 'circles,', (inp.polyExclnZones || []).length, 'polygons');
+		console.log('rendezvous  :', (inp.rendezvousPoints || []).length);
+		console.log('stayOutOfWater:', inp.stayOutOfWater, ' deploymentMode:', inp.deploymentMode);
+		console.groupEnd();
+
+		// --- sanity warnings ---
+		if (!inp.theModel) console.warn('[newLPI] no motion model selected');
+		if (!bb.northLatDeg && bb.northLatDeg !== 0) console.warn('[newLPI] bounding box missing');
+		if (widthKm > 30 || heightKm > 30) console.warn('[newLPI] large bbox (' + widthKm.toFixed(1) + 'x' + heightKm.toFixed(1) + 'km) - model may be slow');
+		if (widthKm < 20 || heightKm < 20) console.warn('[newLPI] bbox ' + widthKm.toFixed(2) + 'x' + heightKm.toFixed(2) +
+			'km is below server minimum - AreaDataManager will expand it to ~20x20km around its center ("The bounding box is small for OSPPRE")');
+		if (inp.listPoints) {
+			inp.listPoints.forEach(function(p, i) {
+				let lat = toDeg(p.latRad), lon = toDeg(p.lonRad);
+				if (lat > bb.northLatDeg || lat < bb.southLatDeg || lon > bb.eastLonDeg || lon < bb.westLonDeg) {
+					console.warn('[newLPI] LKP[' + i + '] is OUTSIDE bounding box');
+				}
+			});
+		}
+		let params = inp.attributeNameToValues || {};
+		Object.keys(params).forEach(function(k) {
+			if (params[k] === null || params[k] === undefined || params[k] === '') {
+				console.warn('[newLPI] model param "' + k + '" is empty');
+			}
+		});
+	} catch (e) {
+		console.warn('[newLPI] could not build request summary', e);
+	}
+}

@@ -2,11 +2,14 @@ var layerSettings = {
 	elevation: false,
 	landCover: false,
 	samplePaths: true,
+	profileRings: true,
+	trailOpacity: 100,
+	trailPalette: "violet",
 	distributions: true,
 	distributionOpacity: 50,
 	usngGrid: false,
 	coordinateSystem: "Decimal Degrees (DD)",
-	unitMeasurementSystem: UNIT_MEASUREMENT_SYSTEMS.IMPERIAL
+	unitMeasurementSystem: UNIT_MEASUREMENT_SYSTEMS.METRIC
 };
 
 function resetLayerSettingsToDefault() {
@@ -15,11 +18,14 @@ function resetLayerSettingsToDefault() {
 	layerSettings.elevation = false
 	layerSettings.landCover = false
 	layerSettings.samplePaths = true
+	layerSettings.profileRings = true
+	layerSettings.trailOpacity = 100
+	layerSettings.trailPalette = "violet"
 	layerSettings.distributions = true
 	layerSettings.distributionOpacity = 50
 	layerSettings.usngGrid = false
 	layerSettings.coordinateSystem = "Decimal Degrees (DD)"
-	layerSettings.unitMeasurementSystem = UNIT_MEASUREMENT_SYSTEMS.IMPERIAL
+	layerSettings.unitMeasurementSystem = UNIT_MEASUREMENT_SYSTEMS.METRIC
 
 	putToCache("layerSettings", layerSettings);
 
@@ -69,6 +75,9 @@ function getLayerStateFromForm(name) {
 
 function updateFormFromSettings() {
 	setLayerStateOnForm("samplePathsLayerCB", layerSettings.samplePaths);
+	if (document.getElementById("profileRingsLayerCB")) setLayerStateOnForm("profileRingsLayerCB", layerSettings.profileRings);
+	if (document.getElementById("trailOpacity")) document.getElementById("trailOpacity").value = layerSettings.trailOpacity;
+	if (document.getElementById("trailPalette")) document.getElementById("trailPalette").value = layerSettings.trailPalette;
 
 	//setLayerStateOnForm("elevationLayerCB", layerSettings.elevation);
 	//setLayerStateOnForm("landCoverLayerCB", layerSettings.landCover);
@@ -107,12 +116,24 @@ function updateFormFromSettings() {
 	}
 
 	document.getElementById("distributionOpacity").value = layerSettings.distributionOpacity;
+
+	// ** form unit labels follow the setting from the start (before: only after changing it in layer settings, so a
+	// ** default other than the markup's hard-coded "mph"/"m" showed wrong units) - 2026-12-09
+	if (typeof updateUnitLabelsForForms === "function") {
+		updateUnitLabelsForForms(layerSettings.unitMeasurementSystem);
+	}
 }
 
 function updateSettingsFromForm() {
 	console.log("update settings from from called");
 
 	layerSettings.samplePaths = getLayerStateFromForm("samplePathsLayerCB");
+	if (document.getElementById("profileRingsLayerCB")) layerSettings.profileRings = getLayerStateFromForm("profileRingsLayerCB");
+	if (document.getElementById("trailOpacity")) {
+		let v = parseFloat(document.getElementById("trailOpacity").value);
+		layerSettings.trailOpacity = isNaN(v) ? 100 : Math.max(0, Math.min(100, v));
+	}
+	if (document.getElementById("trailPalette")) layerSettings.trailPalette = document.getElementById("trailPalette").value;
 	layerSettings.distributions = getLayerStateFromForm("distributionLayerCB");
 	layerSettings.distributionOpacity = document.getElementById("distributionOpacity").value;
 	layerSettings.usngGrid = getLayerStateFromForm("usngGridOverlayCB");
@@ -211,6 +232,15 @@ function updateMapBasedOnLayerSelections() {
 					} else {
 						layer.setStyle({ color: 'rgba(255,255,255,0)'}); // ** set invisible
 					}
+				} else if(layer.finderInfo.finderElementType === "profileRings") {
+					setProfileLayerVisible(layer, layerSettings.profileRings); // ** profiles.js
+				} else if(layer.finderInfo.finderElementType === "pathsOutline") {
+					// ** dark outline under the 20 white lines (PATH_OUTLINE in paths.js)
+					layer.setStyle({color: PATH_OUTLINE.color, opacity: layerSettings.samplePaths ? PATH_OUTLINE.opacity : 0});
+				} else if(layer.finderInfo.finderElementType === "pathsHeat") {
+					// ** trail density of all paths, toggled with paths; own opacity + palette (paths.js)
+					if (typeof updatePathsHeatPalette === "function") updatePathsHeatPalette(layer);
+					layer.setOpacity(layerSettings.samplePaths ? layerSettings.trailOpacity / 100 : 0);
 				} else if(layer.finderInfo.finderElementType === "landcover") {
 					if (layerSettings.landCover) {
 						layer.setOpacity(1);// ** set visible

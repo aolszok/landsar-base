@@ -83,7 +83,7 @@ function openSearches() {
         $("#searchAssetOuterContainer").hide();
     });
 
-    document.getElementById("searchDate").value = curSliderDateTime.slice(0, 16);
+    setDateTime24("searchDate", curSliderDateTime);
 
     searchForm.open();
     swInputs = new SweepWidthInputs();
@@ -125,6 +125,10 @@ document.getElementById("spContinue").addEventListener("click", function () {
     if (!checkFormStatus("searchForm", true)) {
         return;
     }
+    if (getDateTime24("searchDate") === null) {
+        $('.incompleteText').text("Please enter the search date and a 24 h time (HH:MM, e.g. 14:30)");
+        return;
+    }
 
     if(layerSettings.unitMeasurementSystem === UNIT_MEASUREMENT_SYSTEMS.METRIC) {
         $("#elevationUnder500").text("Under " + feetToM(500) + " meters")
@@ -138,7 +142,7 @@ document.getElementById("spContinue").addEventListener("click", function () {
 
     let timezone = getLPITimeZone(getCurrentLPIID())
     let inputsDate = new Date(moment.tz(getCurrentLPI(getCurrentLPIID()).startTime, timezone).seconds(0).milliseconds(0));
-    let searchDate = new Date(moment.tz($('#searchDate').val(), timezone).seconds(0).milliseconds(0));
+    let searchDate = new Date(moment.tz(getDateTime24("searchDate"), timezone).seconds(0).milliseconds(0));
     if(searchDate.getTime() === inputsDate.getTime()){
         if (confirm("For best results, please set search time to a time after the lost person was reported lost. Would you like to proceed anyways?")) {
             stateManagement.broadcastUpdate(SEARCH_DETAILS)
@@ -156,7 +160,7 @@ function newSearchContinue(){
     //searchInputs.setTime(new Date($('#searchDate').val()).getTime() / 1000);
 
     let timezone = getLPITimeZone(getCurrentLPIID())
-    let searchDate = new Date(moment.tz($('#searchDate').val(), timezone).seconds(0).milliseconds(0));
+    let searchDate = new Date(moment.tz(getDateTime24("searchDate"), timezone).seconds(0).milliseconds(0));
     extractSearchInputsAndContinue(searchDate)
 }
 
@@ -210,7 +214,8 @@ document.getElementById("fsContinue").addEventListener("click", function () {
     }
     lastSearchForm = "footForm";
     swInputs.setSensor($('input[name=sensor]').filter(":checked")[0].value);
-    swInputs.setCrewSize($('input[name=searchPartySize]').val());
+    let partySize = parseInt($('input[name=searchPartySize]').val());
+    swInputs.setCrewSize(partySize >= 1 ? partySize : 1);
     swInputs.setCrewStatus($('input[name=crewStatus]').filter(":checked")[0].value);
     swInputs.setSeason($('input[name=searchSeason]').filter(":checked")[0].value);
     sgParams.setNumLegs(parseInt(swInputs.getCrewSize()));
@@ -291,7 +296,7 @@ document.getElementById("deContinue").addEventListener("click", function () {
         return;
     }
 
-    let sweepWidthVal = $('input[name=sweepWidth]').val() // either feet or meters
+    let sweepWidthVal = $('input[name=sweepWidth]').val() // per searcher, either feet or meters
     let searchSpeedVal = $('input[name=speed]').val(); // either mph or kph
 
     let sweepWidthKM, searchSpeedKMPerHr
@@ -303,6 +308,25 @@ document.getElementById("deContinue").addEventListener("click", function () {
         sweepWidthKM = feetToKm(sweepWidthVal);
         searchSpeedKMPerHr = mphToKph(searchSpeedVal);
     }
+    // ** the server plans with the sweep width of the whole party (one track walked side by side)
+    sweepWidthKM = sweepWidthKM * searchPartySize();
+
+    // ** checkFormStatus() lets empty number fields through (input.placeholder is "" not undefined), and the server
+    // ** then rejects the search with "Invalid sweep width: 0.0" - block empty / non-positive values here (2026-12-09)
+    let timeOnStationVal = $('input[name=timeOnStationHrs]').val();
+    if (!(parseFloat(sweepWidthVal) > 0)) {
+        $('.incompleteText').text("Please enter a sweep width greater than 0");
+        return;
+    }
+    if (!(parseFloat(searchSpeedVal) > 0)) {
+        $('.incompleteText').text("Please enter a search speed greater than 0");
+        return;
+    }
+    if (timeOnStationVal !== undefined && !(parseFloat(timeOnStationVal) > 0)) {
+        $('.incompleteText').text("Please enter a time on station greater than 0");
+        return;
+    }
+    $('.incompleteText').text("");
 
     sgParams = new SearchGenerationParameters(
         sweepWidthKM,
@@ -346,19 +370,40 @@ document.getElementById("searchSubmit").addEventListener("click", function () {
     requestSearch(searchInputs, curSliderDateTime);
 });
 
-//displays the search generation parameters
+// ** searchers walking side by side: the foot party size, 1 for a helicopter
+function searchPartySize() {
+    let n = parseInt(swInputs === undefined ? NaN : swInputs.getCrewSize());
+    return (swInputs !== undefined && swInputs.getPlatform() === "FOOT" && n >= 1) ? n : 1;
+}
+
+// ** "party: 4 x 30 m = 120 m" under the per-searcher sweep width field
+function showPartySweepWidth() {
+    let n = searchPartySize();
+    let v = parseFloat($('input[name=sweepWidth]').val());
+    let unit = layerSettings.unitMeasurementSystem === UNIT_MEASUREMENT_SYSTEMS.METRIC ? "m" : "ft";
+    if (n <= 1) {
+        $('#partySweepWidth').text("");
+    } else if (!(v > 0)) {
+        $('#partySweepWidth').text("Party of " + n + ": party sweep width = " + n + " x sweep width per searcher");
+    } else {
+        $('#partySweepWidth').text("Party of " + n + ": " + n + " x " + v + " " + unit + " = " + Math.round(n * v) + " " + unit);
+    }
+}
+
+//displays the search generation parameters (sweep width per searcher)
 function displaySGValues() {
     $('input[name=timeOnStationHrs]').val(sgParams.getTimeOnStationHrs());
 
     let sweepWidthKM = sgParams.getSweepWidthKm();
     let searchSpeedKMPerHr = sgParams.getSpeedKmPerHr();
     if(layerSettings.unitMeasurementSystem === UNIT_MEASUREMENT_SYSTEMS.METRIC) {
-        $('input[name=sweepWidth]').val(sweepWidthKM * 1000); // meters
+        $('input[name=sweepWidth]').val(Math.round(sweepWidthKM * 1000)); // meters
         $('input[name=speed]').val(searchSpeedKMPerHr);
     }else{
-        $('input[name=sweepWidth]').val(kmToFeet(sweepWidthKM));
+        $('input[name=sweepWidth]').val(Math.round(kmToFeet(sweepWidthKM)));
         $('input[name=speed]').val(kphToMph(searchSpeedKMPerHr));
     }
+    showPartySweepWidth();
 }
 
 /**

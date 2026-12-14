@@ -27,6 +27,23 @@
   <logger name="com.bbn.roger.reporting" level="debug"/>
   <logger name="com.bbn.roger.osppre.plugin" level="info"/>
   <logger name="com.bbn.roger.osppre.core_interface.OsppreConfiguration" level="debug"/>
+
+  <!-- === LPI flow diagnostics === -->
+  <!-- WebSocket entry point: "Socket connected", "Received request", per-message handling -->
+  <logger name="com.bbn.roger.osppre.plugin.web" level="debug"/>
+  <!-- Motion model coordinator: AreaData fetch, plugin dispatch, results -->
+  <logger name="com.bbn.roger.osppre.plugin.motion_model_arch" level="debug"/>
+  <!-- LPI persistence (scenariosAndSearches/) -->
+  <logger name="com.bbn.roger.osppre.plugin.StoreScenariosAndSearchesPlugin" level="debug"/>
+  <!-- Message routing between plugins -->
+  <logger name="com.bbn.roger.orchestration" level="info"/>
+  <logger name="com.bbn.roger.registry" level="debug"/>
+  <!-- Motion model plugins (SDK examples + our test plugin) -->
+  <logger name="com.bbn.landsar" level="debug"/>
+  <logger name="com.bbn.example" level="debug"/>
+  <!-- External HYCOM ocean catalog (maritime only) - URL is dead, logs ERROR + stack on every start; irrelevant for land models -->
+  <logger name="thredds" level="off"/>
+  <logger name="com.metsci.osppre.graphics.HycomCatalog" level="off"/>
 <root level="INFO">
     <appender-ref ref="STDOUT" />
     <appender-ref ref="FILE-AUDIT"/>

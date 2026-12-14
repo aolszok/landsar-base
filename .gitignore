@@ -25,3 +25,17 @@ logs/**
 dependencies/**
 osppre-dependencies/dependencies/**
 roger-core-dependencies/dependencies/**
+
+# --- SAR: runtime data of the server (clean-up-data.sh) ---
+AreaData/
+requests/
+scenariosAndSearches/
+derby.log
+web/missionPackages/*/
+# geo caches built by scripts/build-geocache*.sh (sar workspace repo)
+geocache-slaskie*/
+# local backups and build outputs
+backup/
+plugins/motion-model-demo-*.jar
+# copied from the plugin resources by deploy-diag.sh (single source of truth there)
+web/search-profiles.tsv

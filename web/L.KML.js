@@ -361,6 +361,12 @@ L.Util.extend(L.KML, {
 			var tag = parse[j];
 			el = place.getElementsByTagName(tag);
 			for (i = 0; i < el.length; i++) {
+				// ** skip geometries inside a nested MultiGeometry/MultiTrack: already parsed by the recursive call
+				// ** above (otherwise every path of a MultiGeometry placemark was added twice) - 2026-12-09
+				var parentTag = el[i].parentNode && el[i].parentNode.tagName;
+				if (el[i].parentNode !== place && multi.indexOf(parentTag) >= 0) {
+					continue;
+				}
 				var l = this['parse' + tag.replace(/gx:/, '')](el[i], xml, opts, finderElementType);
 				if (l) {
 					// ** these functions can send back a single item, or multiple
