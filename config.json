@@ -251,7 +251,7 @@
 	     },
 	     {
 		"name": "DiagRandomWalk",
-		"className": "com.bbn.example.DiagnosticRandomWalkPlugin"
+		"className": "pl.sarsupport.areasearch.DiagnosticRandomWalkPlugin"
 	     }
 
          ]

@@ -36,6 +36,7 @@ web/missionPackages/*/
 geocache-slaskie*/
 # local backups and build outputs
 backup/
+plugins/areasearch-*.jar
 plugins/motion-model-demo-*.jar
 # copied from the plugin resources by deploy-diag.sh (single source of truth there)
 web/search-profiles.tsv
